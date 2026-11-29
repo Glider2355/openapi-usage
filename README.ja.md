@@ -115,6 +115,8 @@ locations:
 | `level` | 重大度レベル: `error` または `warn`。起動時に検証される |
 | `ignore` | 無視するエンドポイントのリスト。パターン文字列または `{ pattern, reason }` |
 | `locations` | エンドポイントパターン → 呼び出しを許可するディレクトリglob |
+| `exclude` | 解析から外すファイルのglob（cwd相対）。テストやストーリーからの呼び出しを使用箇所に数えない |
+| `failOnStaleIgnores` | `true` にすると、効いていないignoreがあるとき `--check` を落とす（`level: error` の場合）。既定は `false` |
 
 設定ファイルはスキーマ検証されます。不正な値（例: `level: warning`）は黙って無視されず
 終了コード1で終了し、未知のキーは警告として報告されます:
@@ -156,6 +158,33 @@ ignoreが「死んだ」ことに気づけます:
 ```
 warning: ignore pattern "GET /sounds/*" matched no endpoint
 ```
+
+ignoreは未使用のエンドポイントを除外するだけなので、マッチしたエンドポイントが全部使われて
+いるパターンも効いていません。未使用だったエンドポイントに呼び出し元ができたときに起きます。
+このパターンも警告するので、また未使用になったときに隠してしまう前に消せます:
+
+```
+warning: ignore pattern "GET /users" matches only used endpoints
+```
+
+どちらの警告も既定では表示だけです。`failOnStaleIgnores: true` にすると、`level: error` の
+`--check` が終了コード1で終わるので、ignoreのリストが古いまま残りません。
+
+### ファイルの除外
+
+テスト・ストーリー・モックからの呼び出しがあると、本番のコードが呼んでいないエンドポイントも
+使用中に見えます。`exclude`（または `--exclude`。複数回指定可）でそのファイルを解析から外します。
+globはcwd相対で、ワイルドカードを含まないglobはディレクトリとして扱います:
+
+```yaml
+exclude:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.stories.tsx"
+  - "src/__mocks__"
+```
+
+`--exclude` は、`--src` が `src` を置き換えるのと同じく、設定ファイルの `exclude` を置き換えます。
 
 ### 複数のソースディレクトリ
 
@@ -226,6 +255,7 @@ openapi-usage [options]
 オプション:
   -o, --openapi <path>  OpenAPI仕様ファイル(json)のパス
   -s, --src <path>      解析対象ディレクトリ（複数回指定可）
+  --exclude <glob>      解析から外すファイルのglob、cwd相対（複数回指定可）
   --output <path>       JSON出力先パス
   --check               チェックモード（未使用があればexit 1、--level errorの場合）
   --level <level>       未使用APIの重大度レベル: "error" または "warn"（デフォルト: "error"）

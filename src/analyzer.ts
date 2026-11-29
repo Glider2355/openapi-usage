@@ -1,6 +1,7 @@
 import { relative, resolve } from "node:path";
 import { type CallExpression, Node, Project, type SourceFile } from "ts-morph";
 import { extractStringLiterals } from "./extractors.js";
+import { matchPathGlob } from "./locations.js";
 import { findMatchingEndpoint } from "./path-matcher.js";
 import { HTTP_METHODS, type HttpMethod, type Usage } from "./types.js";
 
@@ -18,6 +19,11 @@ export interface AnalyzeOptions {
 	 * 省略時は process.cwd()
 	 */
 	basePath?: string;
+	/**
+	 * 解析から外すファイルのglob（basePath 相対）。ワイルドカードを含まないglobはディレクトリとみなす
+	 * テストやストーリーからの呼び出しを使用箇所に数えないために使う
+	 */
+	exclude?: string[];
 }
 
 /**
@@ -30,7 +36,7 @@ export function analyzeTypeScriptFiles(
 	endpoints: Map<string, Set<string>>,
 	options: AnalyzeOptions,
 ): Map<string, Usage[]> {
-	const { srcPath, srcPaths, tsConfigPath, basePath } = options;
+	const { srcPath, srcPaths, tsConfigPath, basePath, exclude = [] } = options;
 	const roots = [...(srcPaths ?? []), ...(srcPath ? [srcPath] : [])];
 	const project = createProject(tsConfigPath);
 
@@ -42,6 +48,10 @@ export function analyzeTypeScriptFiles(
 	const relativeBase = basePath ?? process.cwd();
 
 	for (const sourceFile of project.getSourceFiles()) {
+		const file = relative(relativeBase, sourceFile.getFilePath());
+		if (exclude.some((glob) => matchPathGlob(file, glob))) {
+			continue;
+		}
 		analyzeSourceFile(sourceFile, relativeBase, endpoints, usages);
 	}
 

@@ -19,6 +19,7 @@ import {
 	formatSummary,
 	formatTree,
 	formatUnmatchedIgnoreWarnings,
+	formatUsedOnlyIgnoreWarnings,
 	generateJsonOutput,
 	getUnusedEndpoints,
 } from "./output.js";
@@ -41,6 +42,8 @@ interface ResolvedOptions {
 	level: SeverityLevel;
 	ignoreRules: IgnoreRule[];
 	locations: Record<string, string[]>;
+	exclude: string[];
+	failOnStaleIgnores: boolean;
 	/** --check で config の output を無視した場合はtrue */
 	skippedConfigOutput: boolean;
 }
@@ -94,6 +97,9 @@ function mergeOptions(
 		level: levelResult.data,
 		ignoreRules: normalizeIgnoreRules(config.ignore ?? []),
 		locations: config.locations ?? {},
+		// src と同じく、CLI で渡したら config の値を置き換える
+		exclude: cliOptions.exclude ?? config.exclude ?? [],
+		failOnStaleIgnores: config.failOnStaleIgnores ?? false,
 		skippedConfigOutput,
 	};
 }
@@ -140,13 +146,15 @@ interface IgnoreResult {
 	ignored: Map<string, IgnoreRule>;
 	/** どのエンドポイントにもマッチしなかったルール */
 	unmatched: IgnoreRule[];
+	/** 使われているエンドポイントだけにマッチしたルール（何も除外していない） */
+	usedOnly: IgnoreRule[];
 }
 
 /**
- * ignoreルールを適用し、マッチ数0のルールを検出する
+ * ignoreルールを適用し、効いていないルール（マッチ数0・使われているendpointだけにマッチ）を検出する
  * @param usages - エンドポイントごとの使用箇所マップ
  * @param rules - 正規化済みignoreルール
- * @returns 残ったエンドポイント、ignore済みエンドポイント、未マッチルール
+ * @returns 残ったエンドポイント、ignore済みエンドポイント、効いていないルール
  */
 export function applyIgnoreRules(
 	usages: Map<string, Usage[]>,
@@ -155,6 +163,7 @@ export function applyIgnoreRules(
 	const kept = new Map<string, Usage[]>();
 	const ignored = new Map<string, IgnoreRule>();
 	const matchedRules = new Set<IgnoreRule>();
+	const rulesMatchingUnused = new Set<IgnoreRule>();
 
 	for (const [endpoint, usageList] of usages) {
 		const matching = rules.filter((rule) =>
@@ -163,6 +172,9 @@ export function applyIgnoreRules(
 
 		for (const rule of matching) {
 			matchedRules.add(rule);
+			if (usageList.length === 0) {
+				rulesMatchingUnused.add(rule);
+			}
 		}
 
 		if (matching.length === 0) {
@@ -176,6 +188,9 @@ export function applyIgnoreRules(
 		kept,
 		ignored,
 		unmatched: rules.filter((rule) => !matchedRules.has(rule)),
+		usedOnly: rules.filter(
+			(rule) => matchedRules.has(rule) && !rulesMatchingUnused.has(rule),
+		),
 	};
 }
 
@@ -210,6 +225,8 @@ export function run(options: CliOptions): RunResult {
 		level,
 		ignoreRules,
 		locations,
+		exclude,
+		failOnStaleIgnores,
 		skippedConfigOutput,
 	} = resolved;
 
@@ -234,16 +251,24 @@ export function run(options: CliOptions): RunResult {
 	const rawUsages = analyzeTypeScriptFiles(endpoints, {
 		srcPaths,
 		basePath: process.cwd(),
+		exclude,
 	});
 
-	const { kept, ignored, unmatched } = applyIgnoreRules(rawUsages, ignoreRules);
+	const { kept, ignored, unmatched, usedOnly } = applyIgnoreRules(
+		rawUsages,
+		ignoreRules,
+	);
 
 	if (ignored.size > 0) {
 		console.log(`Ignored ${ignored.size} endpoints`);
 	}
-	for (const warning of formatUnmatchedIgnoreWarnings(unmatched)) {
+	for (const warning of [
+		...formatUnmatchedIgnoreWarnings(unmatched),
+		...formatUsedOnlyIgnoreWarnings(usedOnly),
+	]) {
 		console.warn(warning);
 	}
+	const hasStaleIgnores = unmatched.length > 0 || usedOnly.length > 0;
 
 	// ignore は未使用検知の除外設定なので、位置ルールは全呼び出し箇所に適用する
 	const violations = findLocationViolations(rawUsages, locations);
@@ -265,7 +290,14 @@ export function run(options: CliOptions): RunResult {
 		printLines(formatLocationViolations(violations));
 		return {
 			success: true,
-			exitCode: shouldFail(kept, violations, level) ? 1 : 0,
+			exitCode: shouldFail({
+				usages: kept,
+				violations,
+				level,
+				staleIgnores: failOnStaleIgnores && hasStaleIgnores,
+			})
+				? 1
+				: 0,
 		};
 	}
 
@@ -282,11 +314,22 @@ export function run(options: CliOptions): RunResult {
 	return { success: true, exitCode: 0 };
 }
 
-function shouldFail(
-	usages: Map<string, Usage[]>,
-	violations: LocationViolation[],
-	level: SeverityLevel,
-): boolean {
+function shouldFail({
+	usages,
+	violations,
+	level,
+	staleIgnores,
+}: {
+	usages: Map<string, Usage[]>;
+	violations: LocationViolation[];
+	level: SeverityLevel;
+	/** failOnStaleIgnores が有効で、効いていないignoreがある */
+	staleIgnores: boolean;
+}): boolean {
 	if (level !== "error") return false;
-	return getUnusedEndpoints(usages).length > 0 || violations.length > 0;
+	return (
+		getUnusedEndpoints(usages).length > 0 ||
+		violations.length > 0 ||
+		staleIgnores
+	);
 }

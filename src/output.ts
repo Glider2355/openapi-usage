@@ -122,6 +122,20 @@ export const formatUnmatchedIgnoreWarnings = (
 	);
 
 /**
+ * 使われているendpointだけにマッチするignoreルールの警告を文字列配列に変換する
+ * ignoreは未使用検知の除外なので、このルールは何も除外していない
+ * @param usedOnly - 使われているendpointだけにマッチしたルール
+ * @returns 警告の出力行配列
+ */
+export const formatUsedOnlyIgnoreWarnings = (
+	usedOnly: IgnoreRule[],
+): string[] =>
+	usedOnly.map(
+		(rule) =>
+			`warning: ignore pattern "${rule.pattern}" matches only used endpoints`,
+	);
+
+/**
  * 呼び出し位置ルール違反を文字列配列に変換する
  * @param violations - 違反の配列
  * @returns 出力行配列（違反が無ければ空配列）
