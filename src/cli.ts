@@ -11,6 +11,8 @@ export interface CliOptions {
 	/** "error" | "warn"。不正値は起動時に検証してエラー終了する */
 	level?: string;
 	config?: string;
+	/** 解析から外すファイルのglob。--exclude を複数回指定できる */
+	exclude?: string[];
 }
 
 function collect(value: string, previous?: string[]): string[] {
@@ -29,6 +31,11 @@ export function createProgram(): Command {
 		.option(
 			"-s, --src <path>",
 			"Path to source directory (repeatable)",
+			collect,
+		)
+		.option(
+			"--exclude <glob>",
+			"Glob of files to skip, relative to cwd (repeatable)",
 			collect,
 		)
 		.option("--output <path>", "Output JSON file path")

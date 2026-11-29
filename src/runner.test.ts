@@ -256,6 +256,200 @@ ignore:
 		});
 	});
 
+	describe("使われているendpointだけにマッチするignoreの警告", () => {
+		it("マッチしたendpointが全部使われているignoreを警告する", () => {
+			writeSpec({ "/users": { get: {} }, "/health": { get: {} } });
+			writeSrc("src", "api.ts", 'const client = {}; client.GET("/users");');
+			writeConfig(`
+ignore:
+  - "GET /users"
+  - "GET /health"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(0);
+			expect(warned()).toContain(
+				'warning: ignore pattern "GET /users" matches only used endpoints',
+			);
+			expect(warned()).not.toContain('"GET /health" matches only used');
+		});
+
+		it("未使用のendpointを1つでも除外しているワイルドカードは警告しない", () => {
+			writeSpec({ "/a": { get: {} }, "/b": { get: {} } });
+			writeSrc("src", "api.ts", 'const client = {}; client.GET("/a");');
+			writeConfig(`
+ignore:
+  - "GET /*"
+`);
+
+			run({ openapi: "openapi.json", src: "./src", check: true });
+
+			expect(warned()).not.toContain("matches only used endpoints");
+		});
+	});
+
+	describe("failOnStaleIgnores", () => {
+		it("有効なら、使われているendpointだけにマッチするignoreで --check が落ちる", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc("src", "api.ts", 'const client = {}; client.GET("/users");');
+			writeConfig(`
+failOnStaleIgnores: true
+ignore:
+  - "GET /users"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(1);
+		});
+
+		it("有効なら、どこにもマッチしないignoreで --check が落ちる", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc("src", "api.ts", 'const client = {}; client.GET("/users");');
+			writeConfig(`
+failOnStaleIgnores: true
+ignore:
+  - "GET /sounds/*"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(1);
+		});
+
+		it("level: warn なら落とさない", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc("src", "api.ts", 'const client = {}; client.GET("/users");');
+			writeConfig(`
+failOnStaleIgnores: true
+level: warn
+ignore:
+  - "GET /users"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(0);
+		});
+
+		it("無効（既定）なら警告だけで落とさない", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc("src", "api.ts", 'const client = {}; client.GET("/users");');
+			writeConfig(`
+ignore:
+  - "GET /users"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(0);
+		});
+	});
+
+	describe("exclude", () => {
+		it("configのexcludeに当たるファイルの呼び出しは使用箇所に数えない", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc(
+				"src",
+				"api.test.ts",
+				'const client = {}; client.GET("/users");',
+			);
+			writeConfig(`
+exclude:
+  - "**/*.test.ts"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(1);
+			expect(logged()).toContain("  - GET /users");
+		});
+
+		it("excludeに当たらないファイルの呼び出しは数える", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc("src", "api.ts", 'const client = {}; client.GET("/users");');
+			writeSrc(
+				"src",
+				"api.test.ts",
+				'const client = {}; client.GET("/users");',
+			);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				exclude: ["**/*.test.ts"],
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(0);
+		});
+
+		it("ワイルドカードの無いglobはディレクトリとして配下を外す", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc(
+				"src/__mocks__",
+				"api.ts",
+				'const client = {}; client.GET("/users");',
+			);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				exclude: ["src/__mocks__"],
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(1);
+		});
+
+		it("CLIのexcludeはconfigのexcludeを置き換える", () => {
+			writeSpec({ "/users": { get: {} } });
+			writeSrc(
+				"src",
+				"api.test.ts",
+				'const client = {}; client.GET("/users");',
+			);
+			writeConfig(`
+exclude:
+  - "**/*.test.ts"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				exclude: ["**/*.stories.tsx"],
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(0);
+		});
+	});
+
 	describe("複数src（#57）", () => {
 		it("いずれかのsrcで使われていれば未使用にしない", () => {
 			writeSpec({ "/users": { get: {} }, "/admin": { get: {} } });

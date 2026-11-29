@@ -115,6 +115,8 @@ locations:
 | `level` | Severity level: `error` or `warn`. Validated at startup |
 | `ignore` | List of endpoints to ignore. A pattern string, or `{ pattern, reason }` |
 | `locations` | Endpoint pattern → directory globs the endpoint may be called from |
+| `exclude` | File globs (relative to cwd) to skip, so calls from tests or stories do not count as usage |
+| `failOnStaleIgnores` | `true` makes `--check` fail (with `level: error`) when an ignore entry has no effect. Default `false` |
 
 The config file is schema-validated. An invalid value (for example `level: warning`)
 exits with code 1 instead of being silently ignored, and unknown keys are reported
@@ -158,6 +160,36 @@ renamed or deleted endpoint does not stay unnoticed:
 ```
 warning: ignore pattern "GET /sounds/*" matched no endpoint
 ```
+
+An ignore entry only exempts unused endpoints, so an entry whose endpoints are all
+called has no effect either. This happens when an endpoint that used to be unused
+gets a caller. It is reported too, so the entry can be removed before it hides the
+endpoint becoming unused again:
+
+```
+warning: ignore pattern "GET /users" matches only used endpoints
+```
+
+Both warnings are informational by default. Set `failOnStaleIgnores: true` to make
+`--check` exit with code 1 on them (with `level: error`), so the ignore list
+cannot grow stale.
+
+### Excluding Files
+
+Calls from tests, stories and mocks make an endpoint look used even when no
+production code calls it. Pass `exclude` (or `--exclude`, repeatable) to skip those
+files. Globs are relative to the current directory, and a glob without a wildcard
+is treated as a directory:
+
+```yaml
+exclude:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.stories.tsx"
+  - "src/__mocks__"
+```
+
+`--exclude` replaces the config's `exclude`, the same way `--src` replaces `src`.
 
 ### Multiple Source Directories
 
@@ -231,6 +263,7 @@ openapi-usage [options]
 Options:
   -o, --openapi <path>  Path to OpenAPI spec file (json)
   -s, --src <path>      Source directory to analyze (repeatable)
+  --exclude <glob>      Glob of files to skip, relative to cwd (repeatable)
   --output <path>       Output JSON file path
   --check               Check mode (exit 1 if unused APIs exist with --level error)
   --level <level>       Set severity level for unused APIs: "error" or "warn" (default: "error")

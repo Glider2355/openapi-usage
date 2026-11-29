@@ -22,6 +22,10 @@ export interface Config {
 	level?: SeverityLevel;
 	ignore?: IgnoreEntry[];
 	locations?: Record<string, string[]>;
+	/** 解析から外すファイルのglob（cwd 相対） */
+	exclude?: string[];
+	/** 効いていないignore（マッチ0件・使われているendpointだけにマッチ）で --check を落とす */
+	failOnStaleIgnores?: boolean;
 }
 
 export interface LoadConfigResult {
@@ -55,6 +59,8 @@ const configSchema = z.object({
 	level: severityLevelSchema.optional(),
 	ignore: z.array(ignoreEntrySchema).optional(),
 	locations: z.record(z.string(), z.array(z.string()).min(1)).optional(),
+	exclude: z.array(z.string()).optional(),
+	failOnStaleIgnores: z.boolean().optional(),
 });
 
 const KNOWN_CONFIG_KEYS = new Set(Object.keys(configSchema.shape));

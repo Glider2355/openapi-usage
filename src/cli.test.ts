@@ -59,6 +59,20 @@ describe("parseArgs", () => {
 		expect(options.src).toEqual(["packages/frontend/src", "e2e/api"]);
 	});
 
+	it("--excludeを複数回指定すると配列になる", () => {
+		const program = createProgram();
+		program.exitOverride();
+
+		const options = parseArgs(program, [
+			"--exclude",
+			"**/*.test.ts",
+			"--exclude",
+			"**/*.stories.tsx",
+		]);
+
+		expect(options.exclude).toEqual(["**/*.test.ts", "**/*.stories.tsx"]);
+	});
+
 	it("オプションなしでもパースできる（設定ファイル使用時）", () => {
 		const program = createProgram();
 		program.exitOverride();
