@@ -1,6 +1,6 @@
 {
 	"name": "openapi-usage",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "OpenAPI仕様を正としてAPIの使用状況を静的解析し、未使用APIを検知するツール",
 	"keywords": [
 		"openapi",
