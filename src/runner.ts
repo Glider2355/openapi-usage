@@ -10,6 +10,7 @@ import {
 	normalizeIgnoreRules,
 	severityLevelSchema,
 } from "./config.js";
+import { parseOperationFunctions } from "./generated-client.js";
 import { findLocationViolations, type LocationViolation } from "./locations.js";
 import { loadOpenAPISpec, parseOpenAPISpec } from "./openapi-parser.js";
 import {
@@ -43,6 +44,7 @@ interface ResolvedOptions {
 	ignoreRules: IgnoreRule[];
 	locations: Record<string, string[]>;
 	exclude: string[];
+	generatedClients: string[];
 	failOnStaleIgnores: boolean;
 	/** --check で config の output を無視した場合はtrue */
 	skippedConfigOutput: boolean;
@@ -99,6 +101,8 @@ function mergeOptions(
 		locations: config.locations ?? {},
 		// src と同じく、CLI で渡したら config の値を置き換える
 		exclude: cliOptions.exclude ?? config.exclude ?? [],
+		generatedClients:
+			cliOptions.generatedClient ?? config.generatedClients ?? [],
 		failOnStaleIgnores: config.failOnStaleIgnores ?? false,
 		skippedConfigOutput,
 	};
@@ -226,6 +230,7 @@ export function run(options: CliOptions): RunResult {
 		ignoreRules,
 		locations,
 		exclude,
+		generatedClients,
 		failOnStaleIgnores,
 		skippedConfigOutput,
 	} = resolved;
@@ -252,6 +257,12 @@ export function run(options: CliOptions): RunResult {
 		srcPaths,
 		basePath: process.cwd(),
 		exclude,
+		...(generatedClients.length > 0 && {
+			generatedClient: {
+				modules: generatedClients,
+				operations: parseOperationFunctions(specResult.spec),
+			},
+		}),
 	});
 
 	const { kept, ignored, unmatched, usedOnly } = applyIgnoreRules(

@@ -59,6 +59,23 @@ describe("parseArgs", () => {
 		expect(options.src).toEqual(["packages/frontend/src", "e2e/api"]);
 	});
 
+	it("--generated-clientを複数回指定すると配列になる", () => {
+		const program = createProgram();
+		program.exitOverride();
+
+		const options = parseArgs(program, [
+			"--generated-client",
+			"@acme/api-client",
+			"--generated-client",
+			"./src/api/generated",
+		]);
+
+		expect(options.generatedClient).toEqual([
+			"@acme/api-client",
+			"./src/api/generated",
+		]);
+	});
+
 	it("--excludeを複数回指定すると配列になる", () => {
 		const program = createProgram();
 		program.exitOverride();
