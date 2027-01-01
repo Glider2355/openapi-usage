@@ -450,6 +450,77 @@ exclude:
 		});
 	});
 
+	describe("generatedClients", () => {
+		const writeGeneratedUsage = () => {
+			writeSpec({
+				"/users": { get: { operationId: "listUsers" } },
+				"/admin": { get: { operationId: "listAdmins" } },
+			});
+			writeSrc(
+				"src",
+				"api.ts",
+				'import { listUsers } from "@acme/api";\nlistUsers();\n',
+			);
+		};
+
+		it("設定したモジュールから読み込んだ関数を、使用箇所に数える", () => {
+			writeGeneratedUsage();
+			writeConfig(`
+generatedClients:
+  - "@acme/api"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(1);
+			expect(logged()).toContain("  - GET /admin");
+			expect(logged()).not.toContain("  - GET /users");
+		});
+
+		it("呼び出し位置ルールを、生成した関数の使用箇所にも掛ける", () => {
+			writeGeneratedUsage();
+			writeConfig(`
+generatedClients:
+  - "@acme/api"
+ignore:
+  - "GET /admin"
+locations:
+  "*":
+    - "src/hooks/**"
+`);
+
+			const result = run({
+				openapi: "openapi.json",
+				src: "./src",
+				check: true,
+			});
+
+			expect(result.exitCode).toBe(1);
+			expect(logged()).toContain("  - GET /users at src/api.ts:2");
+		});
+
+		it("CLIのgenerated-clientはconfigの値を置き換える", () => {
+			writeGeneratedUsage();
+			writeConfig(`
+generatedClients:
+  - "@acme/api"
+`);
+
+			run({
+				openapi: "openapi.json",
+				src: "./src",
+				generatedClient: ["@acme/other"],
+				check: true,
+			});
+
+			expect(logged()).toContain("  - GET /users");
+		});
+	});
+
 	describe("複数src（#57）", () => {
 		it("いずれかのsrcで使われていれば未使用にしない", () => {
 			writeSpec({ "/users": { get: {} }, "/admin": { get: {} } });

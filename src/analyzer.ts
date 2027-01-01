@@ -1,6 +1,10 @@
 import { relative, resolve } from "node:path";
 import { type CallExpression, Node, Project, type SourceFile } from "ts-morph";
 import { extractStringLiterals } from "./extractors.js";
+import {
+	findGeneratedFunctionUsages,
+	type GeneratedClient,
+} from "./generated-client.js";
 import { matchPathGlob } from "./locations.js";
 import { findMatchingEndpoint } from "./path-matcher.js";
 import { HTTP_METHODS, type HttpMethod, type Usage } from "./types.js";
@@ -24,6 +28,8 @@ export interface AnalyzeOptions {
 	 * テストやストーリーからの呼び出しを使用箇所に数えないために使う
 	 */
 	exclude?: string[];
+	/** 仕様から生成した関数（Orval など）で API を呼ぶ場合の、関数の読み込み元と名前の対応 */
+	generatedClient?: GeneratedClient;
 }
 
 /**
@@ -36,7 +42,14 @@ export function analyzeTypeScriptFiles(
 	endpoints: Map<string, Set<string>>,
 	options: AnalyzeOptions,
 ): Map<string, Usage[]> {
-	const { srcPath, srcPaths, tsConfigPath, basePath, exclude = [] } = options;
+	const {
+		srcPath,
+		srcPaths,
+		tsConfigPath,
+		basePath,
+		exclude = [],
+		generatedClient,
+	} = options;
 	const roots = [...(srcPaths ?? []), ...(srcPath ? [srcPath] : [])];
 	const project = createProject(tsConfigPath);
 
@@ -52,7 +65,13 @@ export function analyzeTypeScriptFiles(
 		if (exclude.some((glob) => matchPathGlob(file, glob))) {
 			continue;
 		}
-		analyzeSourceFile(sourceFile, relativeBase, endpoints, usages);
+		analyzeSourceFile(
+			sourceFile,
+			relativeBase,
+			endpoints,
+			usages,
+			generatedClient,
+		);
 	}
 
 	return usages;
@@ -193,12 +212,14 @@ function recordUsage(
  * @param basePath - 使用箇所のファイルパスを相対化する基準ディレクトリ
  * @param endpoints - OpenAPIエンドポイント一覧
  * @param usages - 使用箇所を記録するマップ（副作用で更新）
+ * @param generatedClient - 仕様から生成した関数の読み込み元と名前の対応（省略時は openapi-fetch の呼び出しだけを検出）
  */
 export function analyzeSourceFile(
 	sourceFile: SourceFile,
 	basePath: string,
 	endpoints: Map<string, Set<string>>,
 	usages: Map<string, Usage[]>,
+	generatedClient?: GeneratedClient,
 ): void {
 	const filePath = sourceFile.getFilePath();
 	const relativeFilePath = relative(resolve(basePath), filePath);
@@ -216,4 +237,13 @@ export function analyzeSourceFile(
 			recordUsage(key, usage, usages, endpoints);
 		}
 	});
+
+	if (!generatedClient) return;
+	for (const { endpoint, line } of findGeneratedFunctionUsages(
+		sourceFile,
+		generatedClient,
+		resolve(basePath),
+	)) {
+		usages.get(endpoint)?.push({ file: relativeFilePath, line });
+	}
 }

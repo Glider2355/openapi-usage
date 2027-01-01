@@ -23,9 +23,9 @@ npm install -g openapi-usage
 ## Prerequisites
 
 - Node.js 22.12 or later
-- API client using `openapi-typescript` + `openapi-fetch`
-- Client created with `createClient()` (variable name is auto-detected)
-- No dynamic path generation (string literals only)
+- An API client in one of these styles (or both)
+  - `openapi-typescript` + `openapi-fetch`: a client created with `createClient()` (variable name is auto-detected) and called with string literal paths
+  - One function per operation, generated from the spec by a tool such as [Orval](https://orval.dev). The spec needs an `operationId` for each operation, and you need to set `generatedClients` (see [Generated Functions](#generated-functions-orval-and-similar))
 
 ## Detection Patterns
 
@@ -70,6 +70,41 @@ client.GET(`${base}/${id}`);
 
 > **Note:** Patterns that cannot be detected also lose `openapi-fetch` type safety.
 > For path parameters, using `params.path` is recommended.
+
+### Generated Functions (Orval and similar)
+
+When a tool generates one function per operation, paths never appear in your code.
+List the modules you import those functions from in `generatedClients`, and usages of
+the functions named after each `operationId` are counted:
+
+```yaml
+generatedClients:
+  - "@acme/api-client"      # Module name (exact match)
+  - "./src/api/generated"   # Starting with ".": a file or directory glob relative to cwd, for relative imports
+```
+
+```typescript
+import { getUser, listUsers as fetchUsers } from "@acme/api-client";
+import * as api from "@acme/api-client";
+
+// Detected
+await getUser({ id });
+useQuery({ queryKey: ["users"], queryFn: fetchUsers }); // Passing it as a value counts too
+api.createUser(body);
+const { deleteUser } = api;
+
+// Not counted as usage
+export { getUser } from "@acme/api-client"; // Re-export
+type User = Awaited<ReturnType<typeof getUser>>; // Type-only use
+```
+
+- Function names are matched against the `operationId` as is, and converted to camelCase
+  (`get-user` → `getUser`). Operations without an `operationId` cannot be detected and are
+  reported as unused
+- If you import the functions through a module that re-exports them (a barrel), list that
+  module in `generatedClients` as well
+- Not detected: dynamic `import()`, computed access (`api[name]`), and generated hooks
+  (such as `useGetUser`)
 
 ## Configuration File
 
@@ -116,6 +151,7 @@ locations:
 | `ignore` | List of endpoints to ignore. A pattern string, or `{ pattern, reason }` |
 | `locations` | Endpoint pattern → directory globs the endpoint may be called from |
 | `exclude` | File globs (relative to cwd) to skip, so calls from tests or stories do not count as usage |
+| `generatedClients` | Where functions generated from the spec are imported from: a module name, or a glob relative to cwd when it starts with `.` (see [Generated Functions](#generated-functions-orval-and-similar)) |
 | `failOnStaleIgnores` | `true` makes `--check` fail (with `level: error`) when an ignore entry has no effect. Default `false` |
 
 The config file is schema-validated. An invalid value (for example `level: warning`)
@@ -264,6 +300,8 @@ Options:
   -o, --openapi <path>  Path to OpenAPI spec file (json)
   -s, --src <path>      Source directory to analyze (repeatable)
   --exclude <glob>      Glob of files to skip, relative to cwd (repeatable)
+  --generated-client <module>
+                        Module that exports functions generated from the spec (repeatable)
   --output <path>       Output JSON file path
   --check               Check mode (exit 1 if unused APIs exist with --level error)
   --level <level>       Set severity level for unused APIs: "error" or "warn" (default: "error")
@@ -367,6 +405,15 @@ const endpoints = parseOpenAPISpec(specResult.spec);
 
 // Analyze TypeScript files (srcPaths accepts multiple directories)
 const usages = analyzeTypeScriptFiles(endpoints, { srcPaths: ["./src"] });
+
+// To count usages of generated functions (Orval and similar), pass generatedClient
+// analyzeTypeScriptFiles(endpoints, {
+//   srcPaths: ["./src"],
+//   generatedClient: {
+//     modules: ["@acme/api-client"],
+//     operations: parseOperationFunctions(specResult.spec),
+//   },
+// });
 
 // Generate JSON output
 const output = generateJsonOutput(usages);

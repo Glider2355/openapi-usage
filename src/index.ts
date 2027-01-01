@@ -28,6 +28,13 @@ export {
 	normalizeIgnoreRules,
 	severityLevelSchema,
 } from "./config.js";
+// Generated client
+export {
+	type FunctionUsage,
+	findGeneratedFunctionUsages,
+	type GeneratedClient,
+	parseOperationFunctions,
+} from "./generated-client.js";
 // Locations
 export {
 	findLocationRule,

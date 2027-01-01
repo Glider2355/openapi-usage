@@ -23,9 +23,9 @@ npm install -g openapi-usage
 ## 前提条件
 
 - Node.js 22.12 以上
-- `openapi-typescript` + `openapi-fetch` を使用したAPIクライアント
-- `createClient()` で作成されたクライアント（変数名は自動検出）
-- 動的パス生成なし（文字列リテラルのみ）
+- 次のどちらかの形のAPIクライアント（併用も可）
+  - `openapi-typescript` + `openapi-fetch`。`createClient()` で作ったクライアント（変数名は自動検出）を、文字列リテラルのパスで呼ぶもの
+  - [Orval](https://orval.dev) などで仕様から生成した、操作ごとの関数。仕様に `operationId` があり、`generatedClients` の設定が必要（[生成した関数](#生成した関数orval-など)）
 
 ## 検知パターン
 
@@ -70,6 +70,37 @@ client.GET(`${base}/${id}`);
 
 > **Note:** 検知できないパターンは `openapi-fetch` の型安全性も失われます。
 > パスパラメータは `params.path` で渡す方法を推奨します。
+
+### 生成した関数（Orval など）
+
+操作ごとに関数を生成するツールでは、コードにパスが出てきません。`generatedClients` に関数の読み込み元を
+書くと、`operationId` と同じ名前の関数の使用箇所を数えます:
+
+```yaml
+generatedClients:
+  - "@acme/api-client"      # モジュール名（完全一致）
+  - "./src/api/generated"   # "." で始めると、cwd相対のファイルかディレクトリのglob。相対パスのimportに使う
+```
+
+```typescript
+import { getUser, listUsers as fetchUsers } from "@acme/api-client";
+import * as api from "@acme/api-client";
+
+// 検知できる
+await getUser({ id });
+useQuery({ queryKey: ["users"], queryFn: fetchUsers }); // 値として渡す形も数える
+api.createUser(body);
+const { deleteUser } = api;
+
+// 使用箇所に数えない
+export { getUser } from "@acme/api-client"; // 再export
+type User = Awaited<ReturnType<typeof getUser>>; // 型だけの利用
+```
+
+- 関数名は、`operationId` そのものか、camelCase に直したもの（`get-user` → `getUser`）で照合します。
+  `operationId` の無い操作は検知できず、未使用として報告されます
+- 関数を再exportするモジュール（barrel）から読み込む場合は、そのモジュールも `generatedClients` に書きます
+- 検知できないもの: 動的な `import()`、計算した名前での取り出し（`api[name]`）、生成されたフック（`useGetUser` など）
 
 ## 設定ファイル
 
@@ -116,6 +147,7 @@ locations:
 | `ignore` | 無視するエンドポイントのリスト。パターン文字列または `{ pattern, reason }` |
 | `locations` | エンドポイントパターン → 呼び出しを許可するディレクトリglob |
 | `exclude` | 解析から外すファイルのglob（cwd相対）。テストやストーリーからの呼び出しを使用箇所に数えない |
+| `generatedClients` | 仕様から生成した関数の読み込み元。モジュール名か、`.` で始まるcwd相対のglob（[生成した関数](#生成した関数orval-など)） |
 | `failOnStaleIgnores` | `true` にすると、効いていないignoreがあるとき `--check` を落とす（`level: error` の場合）。既定は `false` |
 
 設定ファイルはスキーマ検証されます。不正な値（例: `level: warning`）は黙って無視されず
@@ -256,6 +288,8 @@ openapi-usage [options]
   -o, --openapi <path>  OpenAPI仕様ファイル(json)のパス
   -s, --src <path>      解析対象ディレクトリ（複数回指定可）
   --exclude <glob>      解析から外すファイルのglob、cwd相対（複数回指定可）
+  --generated-client <module>
+                        仕様から生成した関数の読み込み元（複数回指定可）
   --output <path>       JSON出力先パス
   --check               チェックモード（未使用があればexit 1、--level errorの場合）
   --level <level>       未使用APIの重大度レベル: "error" または "warn"（デフォルト: "error"）
@@ -359,6 +393,15 @@ const endpoints = parseOpenAPISpec(specResult.spec);
 
 // TypeScriptファイルを解析（srcPathsで複数ディレクトリを指定可）
 const usages = analyzeTypeScriptFiles(endpoints, { srcPaths: ["./src"] });
+
+// 生成した関数（Orval など）の使用箇所も数える場合は、generatedClient を渡す
+// analyzeTypeScriptFiles(endpoints, {
+//   srcPaths: ["./src"],
+//   generatedClient: {
+//     modules: ["@acme/api-client"],
+//     operations: parseOperationFunctions(specResult.spec),
+//   },
+// });
 
 // JSON出力を生成
 const output = generateJsonOutput(usages);

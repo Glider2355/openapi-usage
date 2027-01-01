@@ -13,6 +13,8 @@ export interface CliOptions {
 	config?: string;
 	/** 解析から外すファイルのglob。--exclude を複数回指定できる */
 	exclude?: string[];
+	/** 仕様から生成した関数の読み込み元。--generated-client を複数回指定できる */
+	generatedClient?: string[];
 }
 
 function collect(value: string, previous?: string[]): string[] {
@@ -36,6 +38,11 @@ export function createProgram(): Command {
 		.option(
 			"--exclude <glob>",
 			"Glob of files to skip, relative to cwd (repeatable)",
+			collect,
+		)
+		.option(
+			"--generated-client <module>",
+			"Module that exports functions generated from the spec, e.g. by Orval (repeatable)",
 			collect,
 		)
 		.option("--output <path>", "Output JSON file path")

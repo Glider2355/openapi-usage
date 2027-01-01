@@ -24,6 +24,8 @@ export interface Config {
 	locations?: Record<string, string[]>;
 	/** 解析から外すファイルのglob（cwd 相対） */
 	exclude?: string[];
+	/** 仕様から生成した関数の読み込み元（モジュール名か、"." で始まる cwd 相対のglob） */
+	generatedClients?: string[];
 	/** 効いていないignore（マッチ0件・使われているendpointだけにマッチ）で --check を落とす */
 	failOnStaleIgnores?: boolean;
 }
@@ -60,6 +62,7 @@ const configSchema = z.object({
 	ignore: z.array(ignoreEntrySchema).optional(),
 	locations: z.record(z.string(), z.array(z.string()).min(1)).optional(),
 	exclude: z.array(z.string()).optional(),
+	generatedClients: z.array(z.string()).optional(),
 	failOnStaleIgnores: z.boolean().optional(),
 });
 
